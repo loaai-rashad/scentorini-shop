@@ -396,6 +396,16 @@ export default function Checkout() {
       const docRef = await addDoc(collection(db, "orders"), orderData);
       const orderId = docRef.id;
 
+      // Telegram alert to the owners (fire-and-forget: never blocks or breaks the order).
+      try {
+        fetch("/api/notify-order", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ orderId }),
+          keepalive: true,
+        }).catch(() => {});
+      } catch { /* ignore */ }
+
       ReactGA.event('purchase', {
           transaction_id: orderId,
           value: total,
