@@ -49,6 +49,7 @@ export default function AdminNotifications() {
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState(guessName);
   const [installPrompt, setInstallPrompt] = useState(null);
+  const [errorText, setErrorText] = useState("");
   const standalone = isStandalone();
 
   useEffect(
@@ -84,16 +85,37 @@ export default function AdminNotifications() {
 
   const enable = async () => {
     setBusy(true);
+    setErrorText("");
+    let step = "permission";
     try {
       const perm = await Notification.requestPermission();
       setPermission(perm);
       if (perm !== "granted") {
-        toast.error("Notifications were blocked. Allow them in this phone's settings for Scentorini, then try again.");
+        setErrorText(
+          perm === "denied"
+            ? "Notifications are blocked. Allow them in the phone's settings for Scentorini (and for Chrome), then try again."
+            : "The permission popup was closed. Tap the button again and choose Allow."
+        );
         return;
       }
+      step = "service worker";
       const reg = await registration();
+      step = "subscribe";
       let sub = await reg.pushManager.getSubscription();
-      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(VAPID_PUBLIC_KEY) });
+      if (!sub) {
+        const opts = { userVisibleOnly: true, applicationServerKey: keyBytes(VAPID_PUBLIC_KEY) };
+        try {
+          sub = await reg.pushManager.subscribe(opts);
+        } catch (first) {
+          // A stale/half-finished registration can block a new one: clear it and retry once.
+          console.warn("subscribe failed, retrying", first);
+          const old = await reg.pushManager.getSubscription();
+          if (old) await old.unsubscribe().catch(() => {});
+          await new Promise((r) => setTimeout(r, 800));
+          sub = await reg.pushManager.subscribe(opts);
+        }
+      }
+      step = "save";
       const id = await idFor(sub.endpoint);
       await setDoc(doc(db, DEVICES, id), {
         subscription: JSON.parse(JSON.stringify(sub)),
@@ -106,6 +128,7 @@ export default function AdminNotifications() {
       sendTest(id);
     } catch (e) {
       console.error(e);
+      setErrorText(`Couldn't turn on alerts (step: ${step}). ${e?.name || "Error"}: ${e?.message || e}`);
       toast.error("Couldn't turn on notifications on this device.");
     } finally {
       setBusy(false);
@@ -214,7 +237,8 @@ export default function AdminNotifications() {
           </div>
         ) : (
           <div className="space-y-3">
-            {permission === "denied" && (
+            {errorText && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg p-3 break-words">{errorText}</p>}
+            {!errorText && permission === "denied" && (
               <p className="text-sm text-red-600">Notifications are blocked for this site. Allow them in the phone's settings, then try again.</p>
             )}
             <label className="block">
