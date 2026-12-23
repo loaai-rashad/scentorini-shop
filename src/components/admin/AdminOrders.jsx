@@ -1,7 +1,8 @@
 // src/components/admin/AdminOrders.jsx
 import React, { useState, useMemo } from 'react';
-import { Search, MessageCircle, Eye, Trash2, Download, X, Phone, MapPin, CreditCard, Copy, Check } from 'lucide-react';
+import { Search, MessageCircle, Eye, Trash2, Download, Truck, X, Phone, MapPin, CreditCard, Copy, Check } from 'lucide-react';
 import { toast, confirmDialog } from './ui/notify';
+import { downloadShippingExcel } from '../../lib/shippingExport';
 
 // Small inline "copy to clipboard" button with a brief check confirmation.
 function CopyButton({ value, label }) {
@@ -100,6 +101,26 @@ export default function AdminOrders({
         if (ok) handleDeleteOrder(id);
     };
 
+    // --- Shipping-company Excel (their template), selected orders ---
+    const [shippingBusy, setShippingBusy] = useState(false);
+    const handleShippingExport = async () => {
+        const targetOrders = orders.filter((o) => selectedOrderIds.includes(o.id));
+        if (targetOrders.length === 0) {
+            toast.error("Select at least one order to export.");
+            return;
+        }
+        setShippingBusy(true);
+        try {
+            const n = await downloadShippingExcel(targetOrders);
+            toast.success(`Shipping file ready: ${n} order(s).`);
+        } catch (e) {
+            console.error(e);
+            toast.error("Couldn't build the shipping file.");
+        } finally {
+            setShippingBusy(false);
+        }
+    };
+
     // --- Excel export (selected) ---
     const handleExportToExcel = () => {
         const targetOrders = orders.filter((o) => selectedOrderIds.includes(o.id));
@@ -190,12 +211,21 @@ export default function AdminOrders({
                     />
                     Select all · <strong className="text-[#1C3C85]">{selectedOrderIds.length}</strong> selected
                 </label>
+                <div className="flex flex-wrap gap-2">
                 <button
                     onClick={handleExportToExcel}
                     className="flex items-center gap-2 bg-[#1C3C85] text-white px-4 py-2 rounded-lg font-black text-[10px] uppercase tracking-widest hover:bg-blue-800 shadow-sm transition"
                 >
                     <Download className="w-3.5 h-3.5" /> Export ({selectedOrderIds.length})
                 </button>
+                <button
+                    onClick={handleShippingExport}
+                    disabled={shippingBusy}
+                    className="flex items-center gap-2 bg-white text-[#1C3C85] border border-[#1C3C85] px-4 py-2 rounded-lg font-black text-[10px] uppercase tracking-widest hover:bg-blue-50 shadow-sm transition disabled:opacity-50"
+                >
+                    <Truck className="w-3.5 h-3.5" /> {shippingBusy ? "Preparing…" : `Shipping Excel (${selectedOrderIds.length})`}
+                </button>
+                </div>
             </div>
 
             {/* Order cards — responsive grid, no horizontal scroll */}
