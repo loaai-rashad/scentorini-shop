@@ -50,6 +50,43 @@ function finish(map) {
     .sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name));
 }
 
+// Boxes (bundles / Discovery Sets) keep a count of what goes inside them,
+// e.g. "3 Discovery Set" → 2 × White Veil · 2 × Island Blush · …
+function addBox(map, title, qty) {
+  const name = clean(title) || "Box";
+  const key = name.toLowerCase();
+  let box = map.get(key);
+  if (!box) {
+    box = { name, qty: 0, contents: new Map() };
+    map.set(key, box);
+  }
+  box.qty += qty;
+  return box;
+}
+
+function addContent(box, title, qty, isSample) {
+  const { base } = splitName(title, "");
+  const name = (base || clean(title)) + (isSample ? " (tester)" : "");
+  if (!name.trim()) return;
+  const key = name.toLowerCase();
+  const cur = box.contents.get(key);
+  if (cur) cur.n += qty;
+  else box.contents.set(key, { name, n: qty });
+}
+
+function finishBoxes(map) {
+  return [...map.values()]
+    .map((b) => ({
+      name: b.name,
+      qty: b.qty,
+      detail: [...b.contents.values()]
+        .sort((x, y) => y.n - x.n || x.name.localeCompare(y.name))
+        .map((c) => `${c.n} × ${c.name}`)
+        .join(" · "),
+    }))
+    .sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name));
+}
+
 export function buildPickList(orders) {
   const items = new Map(); // every perfume/product, sizes + samples combined
   const boxes = new Map(); // bundles and sets, to know how many boxes to pack
@@ -58,11 +95,17 @@ export function buildPickList(orders) {
     for (const it of order.items || []) {
       const qty = Math.max(1, Number(it.quantity) || 1);
       if (it.isBundle) {
-        add(boxes, it.title, "", qty, false);
-        for (const c of it.components || []) add(items, c.title, "", qty, c.kind === "sample");
+        const box = addBox(boxes, it.title, qty);
+        for (const c of it.components || []) {
+          add(items, c.title, "", qty, c.kind === "sample");
+          addContent(box, c.title, qty, c.kind === "sample");
+        }
       } else if (it.isCustomSet) {
-        add(boxes, it.title, "", qty, false);
-        for (const s of it.selectedSamples || []) add(items, s, "", qty, true);
+        const box = addBox(boxes, it.title, qty);
+        for (const s of it.selectedSamples || []) {
+          add(items, s, "", qty, true);
+          addContent(box, s, qty, false);
+        }
       } else {
         add(items, it.title, it.size, qty, false);
       }
@@ -71,7 +114,7 @@ export function buildPickList(orders) {
 
   const sections = [
     { title: "Perfumes & products (all sizes + samples)", rows: finish(items) },
-    { title: "Bundles & sets (boxes)", rows: finish(boxes).map((r) => ({ ...r, detail: "" })) },
+    { title: "Bundles & sets (what goes inside)", rows: finishBoxes(boxes) },
   ].filter((s) => s.rows.length);
 
   return { sections, orderCount: (orders || []).length };
