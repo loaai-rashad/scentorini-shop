@@ -64,7 +64,7 @@ export default function AdminGiveaway() {
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState("");
 
-  // Admin-only contact details (email) for this round, keyed by entry id.
+  // Admin-only contact details (WhatsApp number, or email for older entries) for this round, keyed by entry id.
   useEffect(() => {
     if (!settings) return undefined;
     return onSnapshot(
@@ -217,11 +217,21 @@ export default function AdminGiveaway() {
     await update({ round: round + 1, spin: null, visible: false, entriesOpen: true }, "New giveaway ready. It's hidden until you show it.");
   };
 
+  // Contact line for an entrant: WhatsApp number (new entries) or email (older Google sign-ins).
+  const contactOf = (key) => {
+    const c = contacts[key] || {};
+    return c.phone || c.email || "";
+  };
+  const waHref = (key) => {
+    const p = contacts[key]?.phone;
+    return p ? `https://wa.me/2${p}` : null;
+  };
+
   const exportCsv = () => {
-    const rows = [["Name on wheel", "Email", "Google name", "Joined", "Won"]];
+    const rows = [["Name on wheel", "WhatsApp", "Email", "Joined", "Won"]];
     for (const e of entries) {
       const c = contacts[e.key] || {};
-      rows.push([e.name, c.email || "", c.googleName || "", fmt(c.joinedAt), won.has(e.key) ? "yes" : ""]);
+      rows.push([e.name, c.phone || "", c.email || "", fmt(c.joinedAt), won.has(e.key) ? "yes" : ""]);
     }
     const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
     const url = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
@@ -231,7 +241,7 @@ export default function AdminGiveaway() {
   };
 
   const filtered = search
-    ? entries.filter((e) => `${e.name} ${contacts[e.key]?.email || ""}`.toLowerCase().includes(search.toLowerCase()))
+    ? entries.filter((e) => `${e.name} ${contactOf(e.key)}`.toLowerCase().includes(search.toLowerCase()))
     : entries;
 
   return (
@@ -361,7 +371,13 @@ export default function AdminGiveaway() {
                     <span className="w-6 h-6 rounded-full bg-[#D4A84F]/20 text-[#1C3C85] text-[11px] font-black flex items-center justify-center">{i + 1}</span>
                     <div className="flex-1 min-w-0">
                       <p className="font-bold text-sm text-gray-900">{w.name}</p>
-                      <p className="text-xs text-gray-500 break-all">{contacts[w.key]?.email || "—"}</p>
+                      <p className="text-xs text-gray-500 break-all">
+                        {waHref(w.key) ? (
+                          <a href={waHref(w.key)} target="_blank" rel="noopener noreferrer" className="text-[#128C7E] font-bold underline">WhatsApp {contactOf(w.key)}</a>
+                        ) : (
+                          contactOf(w.key) || "—"
+                        )}
+                      </p>
                     </div>
                     <button onClick={() => undoWinner(w)} className="p-2 text-gray-400 hover:text-red-600" title="Remove winner">
                       <Undo2 className="w-4 h-4" />
@@ -381,7 +397,7 @@ export default function AdminGiveaway() {
           <div className="flex gap-2">
             <div className="relative flex-1 sm:w-56">
               <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name or email" className={inputCls + " pl-9"} />
+              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name or number" className={inputCls + " pl-9"} />
             </div>
             <button onClick={exportCsv} disabled={!entries.length} className="flex items-center gap-1.5 px-3 rounded-lg border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-40">
               <Download className="w-4 h-4" /> CSV
@@ -400,7 +416,12 @@ export default function AdminGiveaway() {
                     {e.name}
                   </p>
                   <p className="text-xs text-gray-500 break-all">
-                    {contacts[e.key]?.email || "—"} · {fmt(contacts[e.key]?.joinedAt)}
+                    {waHref(e.key) ? (
+                      <a href={waHref(e.key)} target="_blank" rel="noopener noreferrer" className="text-[#128C7E] font-bold underline">{contactOf(e.key)}</a>
+                    ) : (
+                      contactOf(e.key) || "—"
+                    )}{" "}
+                    · {fmt(contacts[e.key]?.joinedAt)}
                   </p>
                 </div>
                 <button onClick={() => removeEntry(e)} className="p-2 text-gray-400 hover:text-red-600" title="Remove from wheel">

@@ -4,10 +4,10 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { Navigate, useSearchParams, Link } from "react-router-dom";
-import { onAuthStateChanged, signInWithPopup } from "firebase/auth";
 import { arrayUnion, doc, serverTimestamp, writeBatch } from "firebase/firestore";
-import { Instagram, Check, LogIn, PartyPopper, Copy, ExternalLink, Users, Trophy } from "lucide-react";
-import { auth, db, googleProvider } from "../firebase";
+import { Instagram, Check, PartyPopper, Users, Trophy } from "lucide-react";
+import { db } from "../firebase";
+import { cleanMobile } from "../lib/shippingExport";
 import { setPageMeta } from "../lib/seo";
 import {
   useGiveawaySettings,
@@ -20,9 +20,6 @@ import {
   MAX_NAME,
   CONTACTS,
   namesDoc,
-  inAppBrowser,
-  isAndroid,
-  chromeIntentUrl,
   useCountdown,
 } from "../lib/giveaway";
 import Wheel from "../components/giveaway/Wheel";
@@ -36,6 +33,23 @@ const XLogo = (props) => (
 );
 
 const FOLLOW_KEY = "giveaway_followed";
+const MY_ENTRY_KEY = (round) => `giveaway_entry_${round}`;
+const readMyEntry = (round) => {
+  try {
+    return localStorage.getItem(MY_ENTRY_KEY(round)) || null;
+  } catch {
+    return null;
+  }
+};
+// Egyptian mobile: 01 + 0/1/2/5 + 8 digits.
+const validMobile = (p) => /^01[0125]\d{8}$/.test(p);
+// The wheel's public list never shows phone numbers: each entry is keyed by a hash of the number,
+// which also stops the same number joining twice.
+async function phoneKey(round, phone) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`scentorini-giveaway:${phone}`));
+  const hex = [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return entryId(round, `w${hex.slice(0, 24)}`);
+}
 const readFollowed = () => {
   try {
     return JSON.parse(localStorage.getItem(FOLLOW_KEY) || "{}") || {};
@@ -70,12 +84,12 @@ export default function GiveawayPage() {
   })();
   const preview = isAdmin && params.get("preview") === "1";
 
-  const [user, setUser] = useState(undefined); // undefined = still checking
   const [followed, setFollowed] = useState(readFollowed);
   const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [myKey, setMyKey] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [copied, setCopied] = useState(false);
   const [search, setSearch] = useState("");
 
   const visible = !!settings?.visible || preview;
@@ -84,14 +98,13 @@ export default function GiveawayPage() {
   const spin = useLiveSpin(settings?.spin || null, liveNames);
   useCountdown(settings?.drawAt); // re-render every second so "entries open" flips at the draw time
 
-  useEffect(() => onAuthStateChanged(auth, (u) => setUser(u || null)), []);
   useEffect(() => {
-    if (user && !name) setName(cleanName(user.displayName || ""));
-  }, [user, name]);
+    if (settings?.round) setMyKey(readMyEntry(settings.round));
+  }, [settings?.round]);
   useEffect(() => {
     setPageMeta({
       title: `${settings?.title || "Giveaway"} | Scentorini`,
-      description: "Join the Scentorini lucky-wheel giveaway: follow us, sign in and get your name on the wheel for the live draw.",
+      description: "Join the Scentorini lucky-wheel giveaway: follow us, enter your name and WhatsApp number and get on the wheel for the live draw.",
     });
   }, [settings?.title]);
 
@@ -99,14 +112,12 @@ export default function GiveawayPage() {
   if (!visible) return <Navigate to="/" replace />;
 
   const won = winnerKeys(settings);
-  const myKey = user ? entryId(settings.round, user.uid) : null;
   const myEntry = myKey ? entries.find((e) => e.key === myKey) : null;
   const open = entriesAreOpen({ ...settings, visible: true });
   const followedBoth = !!(followed.instagram && followed.x);
   const roundWinners = (settings.winners || []).filter((w) => w.round === settings.round);
   // Hide the newest winner from the list until the wheel has actually stopped on them.
   const shownWinners = spin.phase === "spinning" ? roundWinners.filter((w) => w.key !== settings.spin?.winnerKey) : roundWinners;
-  const inApp = inAppBrowser();
 
   const markFollowed = (key) => {
     const next = { ...followed, [key]: true };
@@ -118,52 +129,39 @@ export default function GiveawayPage() {
     }
   };
 
-  const signIn = async () => {
-    setError("");
-    try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (e) {
-      if (e?.code === "auth/popup-closed-by-user" || e?.code === "auth/cancelled-popup-request") return;
-      console.error("Giveaway sign-in:", e);
-      setError(inApp ? `Google sign-in doesn't work inside the ${inApp} app. Open this page in your browser (see below).` : "Sign-in failed. Please try again.");
-    }
-  };
-
   const join = async () => {
     setError("");
     const finalName = cleanName(name);
     if (finalName.length < 2) return setError("Please enter your name (at least 2 letters).");
-    if (!user || myEntry) return; // one entry per account per giveaway
+    const mobile = cleanMobile(phone);
+    if (!validMobile(mobile)) return setError("Please enter a valid WhatsApp number, e.g. 01012345678.");
+    if (!followedBoth) return setError("Follow us on Instagram and X first (steps 1 and 2).");
     setBusy(true);
     try {
-      const id = entryId(settings.round, user.uid);
+      const id = await phoneKey(settings.round, mobile);
+      if (entries.some((e) => e.key === id)) {
+        try { localStorage.setItem(MY_ENTRY_KEY(settings.round), id); } catch { /* ignore */ }
+        setMyKey(id);
+        setError("This WhatsApp number is already on the wheel.");
+        return;
+      }
       const batch = writeBatch(db);
-      // Public: one array for the whole wheel. Private: the contact record.
+      // Public: one array for the whole wheel (names only). Private: the contact record.
       batch.set(namesDoc(settings.round), { round: settings.round, names: arrayUnion({ k: id, n: finalName }) }, { merge: true });
       batch.set(doc(db, CONTACTS, id), {
-        uid: user.uid,
         round: settings.round,
         name: finalName,
-        email: user.email || "",
-        googleName: user.displayName || "",
+        phone: mobile,
         joinedAt: serverTimestamp(),
       });
       await batch.commit();
+      try { localStorage.setItem(MY_ENTRY_KEY(settings.round), id); } catch { /* ignore */ }
+      setMyKey(id);
     } catch (e) {
       console.error("Giveaway join:", e);
       setError("Couldn't add you to the wheel. Please try again.");
     } finally {
       setBusy(false);
-    }
-  };
-
-  const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.href.split("?")[0]);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      /* ignore */
     }
   };
 
@@ -254,57 +252,37 @@ export default function GiveawayPage() {
                     <XLogo className="w-3.5 h-3.5" /> Follow @scentorini_eg
                   </a>
                 </Step>
-                <Step n={3} done={!!user} title="Sign in">
-                  {user ? (
-                    <p className="text-sm text-gray-600 break-all">Signed in as {user.email}</p>
-                  ) : (
-                    <>
-                      <button
-                        onClick={signIn}
-                        disabled={user === undefined}
-                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full border-2 border-[#1C3C85] text-[#1C3C85] text-xs font-black uppercase tracking-widest hover:bg-[#1C3C85] hover:text-white disabled:opacity-50"
-                      >
-                        <LogIn className="w-4 h-4" /> Sign in with Google
-                      </button>
-                      {inApp && (
-                        <div className="mt-3 rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 space-y-2">
-                          <p className="font-bold">Google sign-in doesn't work inside the {inApp} app.</p>
-                          {isAndroid() ? (
-                            <a href={chromeIntentUrl()} className="inline-flex items-center gap-1.5 font-black uppercase tracking-widest text-[#1C3C85] underline">
-                              <ExternalLink className="w-3.5 h-3.5" /> Open in Chrome
-                            </a>
-                          ) : (
-                            <p>
-                              Tap <span className="font-black">•••</span> at the top right, then <span className="font-black">Open in external browser</span>.
-                            </p>
-                          )}
-                          <button onClick={copyLink} className="flex items-center gap-1.5 font-bold text-gray-700">
-                            <Copy className="w-3.5 h-3.5" /> {copied ? "Link copied!" : "Or copy the link"}
-                          </button>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </Step>
-                <Step n={4} done={false} title="Your name on the wheel">
-                  <div className="flex flex-col sm:flex-row gap-2">
+                <Step n={3} done={false} title="Your name and WhatsApp number">
+                  <div className="flex flex-col gap-2">
                     <input
                       value={name}
                       onChange={(e) => setName(e.target.value.slice(0, MAX_NAME))}
-                      placeholder="e.g. Salma A."
+                      placeholder="Your name, e.g. Salma A."
                       maxLength={MAX_NAME}
-                      disabled={!user}
-                      className="flex-1 min-w-0 border border-gray-200 rounded-xl px-3 py-2.5 text-sm font-bold outline-none focus:ring-2 focus:ring-[#1C3C85]/20 disabled:bg-gray-100"
+                      autoComplete="name"
+                      className="w-full min-w-0 border border-gray-200 rounded-xl px-3 py-2.5 text-sm font-bold outline-none focus:ring-2 focus:ring-[#1C3C85]/20"
+                    />
+                    <input
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value.slice(0, 20))}
+                      placeholder="WhatsApp number, e.g. 01012345678"
+                      inputMode="tel"
+                      type="tel"
+                      autoComplete="tel"
+                      dir="ltr"
+                      className="w-full min-w-0 border border-gray-200 rounded-xl px-3 py-2.5 text-sm font-bold outline-none focus:ring-2 focus:ring-[#1C3C85]/20"
                     />
                     <button
                       onClick={join}
-                      disabled={!user || !followedBoth || busy}
+                      disabled={!followedBoth || busy}
                       className="px-5 py-2.5 rounded-xl bg-[#1C3C85] text-white text-xs font-black uppercase tracking-widest hover:bg-blue-800 disabled:opacity-40"
                     >
                       {busy ? "Joining…" : "Join the wheel"}
                     </button>
                   </div>
-                  {user && !followedBoth && <p className="text-[11px] text-gray-500 mt-1.5">Follow us on Instagram and X first (steps 1 and 2).</p>}
+                  <p className="text-[11px] text-gray-500 mt-1.5">
+                    {followedBoth ? "Only your name shows on the wheel. We'll use your number to contact you on WhatsApp if you win." : "Follow us on Instagram and X first (steps 1 and 2)."}
+                  </p>
                 </Step>
               </>
             )}
