@@ -551,6 +551,62 @@ const handleDeleteShippingRate = async (id) => {
                 />
                 <span className="text-xs font-black text-gray-600 uppercase tracking-widest">Enable Announcement Ribbon</span>
             </div>
+            <div className="bg-gray-50 p-4 rounded-xl border border-gray-100 flex flex-col gap-4">
+                <span className="block text-[10px] font-bold text-gray-400 uppercase">Ribbon Colors</span>
+                <div className="flex flex-wrap gap-2">
+                    {[
+                        { name: 'Navy', bg: '#1C3C85', fg: '#FFFFFF' },
+                        { name: 'Black', bg: '#111111', fg: '#FFFFFF' },
+                        { name: 'Red', bg: '#C8102E', fg: '#FFFFFF' },
+                        { name: 'Gold', bg: '#C9A227', fg: '#111111' },
+                        { name: 'Green', bg: '#1F7A4D', fg: '#FFFFFF' },
+                        { name: 'Pink', bg: '#E75480', fg: '#FFFFFF' },
+                        { name: 'Cream', bg: '#F5EFE0', fg: '#1C3C85' },
+                    ].map((p) => {
+                        const active = (announcement.bgColor || '#1C3C85').toUpperCase() === p.bg && (announcement.textColor || '#FFFFFF').toUpperCase() === p.fg;
+                        return (
+                            <button
+                                key={p.name}
+                                type="button"
+                                onClick={() => setAnnouncement({ ...announcement, bgColor: p.bg, textColor: p.fg })}
+                                className={`px-3 py-2 rounded-full text-[10px] font-black uppercase tracking-widest border-2 ${active ? 'border-[#1C3C85] ring-2 ring-[#1C3C85]/30' : 'border-gray-200'}`}
+                                style={{ backgroundColor: p.bg, color: p.fg }}
+                            >
+                                {p.name}
+                            </button>
+                        );
+                    })}
+                </div>
+                <div className="flex flex-wrap gap-6">
+                    <label className="flex items-center gap-2 text-xs font-bold text-gray-600">
+                        <input
+                            type="color"
+                            value={announcement.bgColor || '#1C3C85'}
+                            onChange={(e) => setAnnouncement({ ...announcement, bgColor: e.target.value })}
+                            className="w-10 h-10 rounded cursor-pointer border border-gray-200"
+                        />
+                        Background
+                    </label>
+                    <label className="flex items-center gap-2 text-xs font-bold text-gray-600">
+                        <input
+                            type="color"
+                            value={announcement.textColor || '#FFFFFF'}
+                            onChange={(e) => setAnnouncement({ ...announcement, textColor: e.target.value })}
+                            className="w-10 h-10 rounded cursor-pointer border border-gray-200"
+                        />
+                        Text
+                    </label>
+                </div>
+                <div>
+                    <span className="block text-[10px] font-bold text-gray-400 uppercase mb-2">Preview</span>
+                    <div
+                        className="py-2 px-4 rounded-lg text-center text-[10px] md:text-xs font-archivo font-bold uppercase tracking-[0.2em] truncate"
+                        style={{ backgroundColor: announcement.bgColor || '#1C3C85', color: announcement.textColor || '#FFFFFF' }}
+                    >
+                        {announcement.text || 'Your message here'}
+                    </div>
+                </div>
+            </div>
             <button onClick={handleSaveAnnouncement} className="bg-[#1C3C85] text-white px-8 py-3 rounded-full font-black text-[10px] uppercase tracking-widest hover:bg-blue-800 transition-colors shadow-lg self-start">
                 Apply Announcement
             </button>

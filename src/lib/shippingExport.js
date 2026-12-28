@@ -6,7 +6,7 @@
 // Sheet1 columns:
 //   A Package_Serial · B Description · C Total_Weight · D Package_volume · E COD_Value
 //   F Item_Special_Notes · G Customer_Name · H Mobile_No · I Street · J City
-//   K Package_Ref. Number · L Merchant_Name · M Warehouse_Name · N HasPOD · O SellerName · P Post_Id
+//   K Package_Ref. Number (blank) · L Merchant_Name · M Warehouse_Name · N HasPOD · O SellerName · P Post_Id
 
 const TEMPLATE_URL = "/admin-app/shipping-template.xlsx";
 const MERCHANT = "Scentorini";
@@ -99,7 +99,7 @@ export function shippingRow(order, serial) {
     cleanMobile(order.phoneNumber), // H Mobile_No
     String(order.address || "").replace(/\s+/g, " ").trim(), // I Street
     courierCity(order.governorate), // J City
-    order.id || "", // K Package_Ref. Number
+    "", // K Package_Ref. Number (left empty on purpose)
     MERCHANT, // L Merchant_Name
     "", // M Warehouse_Name
     "", // N HasPOD

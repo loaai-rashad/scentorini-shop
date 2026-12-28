@@ -3,6 +3,8 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import { motion, AnimatePresence } from 'framer-motion';
 
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
 export default function AnnouncementBar() {
     const [settings, setSettings] = useState({ text: '', enabled: false });
 
@@ -23,6 +25,10 @@ export default function AnnouncementBar() {
                     animate={{ height: 'auto', opacity: 1 }}
                     exit={{ height: 0, opacity: 0 }}
                     className="bg-[#1C3C85] text-white overflow-hidden relative border-b border-white/10"
+                    style={{
+                        ...(HEX.test(settings.bgColor || '') ? { backgroundColor: settings.bgColor } : {}),
+                        ...(HEX.test(settings.textColor || '') ? { color: settings.textColor } : {}),
+                    }}
                 >
                     {/* Container with relative positioning */}
                     <div className="py-2 flex whitespace-nowrap overflow-hidden relative">
