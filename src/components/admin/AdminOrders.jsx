@@ -3,7 +3,7 @@ import React, { useState, useMemo } from 'react';
 import { Search, MessageCircle, Eye, Trash2, Download, Truck, X, Phone, MapPin, CreditCard, Copy, Check, ClipboardList } from 'lucide-react';
 import { toast, confirmDialog } from './ui/notify';
 import { downloadShippingExcel } from '../../lib/shippingExport';
-import { buildPickList, pickListText } from '../../lib/pickList';
+import { buildPickList } from '../../lib/pickList';
 
 // Small inline "copy to clipboard" button with a brief check confirmation.
 function CopyButton({ value, label }) {
@@ -122,27 +122,15 @@ export default function AdminOrders({
         }
     };
 
-    // --- Pick list: how many of each item to prepare (selected orders, or all New ones) ---
-    const [pickList, setPickList] = useState(null);
-    const handlePickList = () => {
+    // --- Item totals: how many of each perfume to prepare (selected orders, or all New ones) ---
+    const [showTotals, setShowTotals] = useState(false);
+    const totals = useMemo(() => {
         const useSelected = selectedOrderIds.length > 0;
         const target = useSelected
             ? orders.filter((o) => selectedOrderIds.includes(o.id))
             : orders.filter((o) => (o.status || "New") === "New");
-        if (target.length === 0) {
-            toast.error("No new orders right now. Select orders to make a pick list.");
-            return;
-        }
-        setPickList({ ...buildPickList(target), source: useSelected ? "selected" : "new" });
-    };
-    const copyPickList = async () => {
-        try {
-            await navigator.clipboard.writeText(pickListText(pickList));
-            toast.success("Pick list copied.");
-        } catch {
-            toast.error("Couldn't copy. Long-press to select the text instead.");
-        }
-    };
+        return { ...buildPickList(target), source: useSelected ? "selected" : "new" };
+    }, [orders, selectedOrderIds]);
 
     // --- Excel export (selected) ---
     const handleExportToExcel = () => {
@@ -249,13 +237,42 @@ export default function AdminOrders({
                     <Truck className="w-3.5 h-3.5" /> {shippingBusy ? "Preparing…" : `Shipping Excel (${selectedOrderIds.length})`}
                 </button>
                 <button
-                    onClick={handlePickList}
-                    className="flex items-center gap-2 bg-white text-[#1C3C85] border border-[#1C3C85] px-4 py-2 rounded-lg font-black text-[10px] uppercase tracking-widest hover:bg-blue-50 shadow-sm transition"
+                    onClick={() => setShowTotals((v) => !v)}
+                    className={`flex items-center gap-2 border border-[#1C3C85] px-4 py-2 rounded-lg font-black text-[10px] uppercase tracking-widest shadow-sm transition ${showTotals ? "bg-[#1C3C85] text-white" : "bg-white text-[#1C3C85] hover:bg-blue-50"}`}
                 >
-                    <ClipboardList className="w-3.5 h-3.5" /> {selectedOrderIds.length ? `Pick list (${selectedOrderIds.length})` : "Pick list (new orders)"}
+                    <ClipboardList className="w-3.5 h-3.5" /> {showTotals ? "Hide item totals" : "Item totals"}
                 </button>
                 </div>
             </div>
+
+            {/* Item totals — how many of each item the orders need */}
+            {showTotals && (
+                <div className="bg-white border-2 border-[#1C3C85] rounded-xl p-4 space-y-4">
+                    <p className="text-sm font-black text-[#1C3C85]">
+                        Total needed for {totals.orderCount} {totals.source === "new" ? "new" : "selected"} order(s)
+                        <span className="block text-[11px] font-bold text-gray-400">
+                            {totals.source === "new" ? "Tick orders to count only those." : "Untick all to count every New order."}
+                        </span>
+                    </p>
+                    {totals.sections.length === 0 && <p className="text-sm text-gray-500">No items to count.</p>}
+                    {totals.sections.map((sec) => (
+                        <div key={sec.title}>
+                            <p className="text-[10px] font-black uppercase text-gray-400 tracking-widest mb-2">{sec.title}</p>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                                {sec.rows.map((r) => (
+                                    <div key={r.name} className="flex items-center gap-3 border border-gray-100 rounded-lg px-3 py-2">
+                                        <span className="min-w-[2.5rem] text-center bg-[#1C3C85] text-white rounded-lg py-1 font-black text-base">{r.qty}</span>
+                                        <span className="text-sm font-bold text-gray-800">
+                                            {r.name}
+                                            {r.detail && <span className="block text-[11px] font-semibold text-gray-500">{r.detail}</span>}
+                                        </span>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
 
             {/* Order cards — responsive grid, no horizontal scroll */}
             {filteredOrders.length === 0 ? (
@@ -344,46 +361,6 @@ export default function AdminOrders({
                             </div>
                         );
                     })}
-                </div>
-            )}
-
-            {/* Pick list modal */}
-            {pickList && (
-                <div className="fixed inset-0 z-[1500] flex items-center justify-center p-4">
-                    <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setPickList(null)} />
-                    <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto">
-                        <div className="sticky top-0 bg-[#1C3C85] text-white p-5 flex items-center justify-between">
-                            <div>
-                                <h3 className="font-black uppercase tracking-tight">Pick list</h3>
-                                <p className="text-[11px] text-white/70">
-                                    {pickList.orderCount} {pickList.source === "new" ? "new" : "selected"} order(s)
-                                </p>
-                            </div>
-                            <button onClick={() => setPickList(null)} className="p-2 hover:bg-white/10 rounded-full"><X className="w-5 h-5" /></button>
-                        </div>
-                        <div className="p-5 space-y-5">
-                            {pickList.sections.length === 0 && <p className="text-sm text-gray-500">These orders have no items.</p>}
-                            {pickList.sections.map((sec) => (
-                                <div key={sec.title}>
-                                    <p className="text-[10px] font-black uppercase text-gray-400 tracking-widest mb-2">{sec.title}</p>
-                                    <ul className="divide-y divide-gray-100 border border-gray-100 rounded-xl">
-                                        {sec.rows.map((r) => (
-                                            <li key={r.name} className="flex items-center gap-3 px-3 py-2">
-                                                <span className="min-w-[2.5rem] text-center bg-[#1C3C85] text-white rounded-lg py-1 font-black text-sm">{r.qty}</span>
-                                                <span className="text-sm font-bold text-gray-800">{r.name}</span>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                </div>
-                            ))}
-                            <button
-                                onClick={copyPickList}
-                                className="w-full flex items-center justify-center gap-2 bg-[#1C3C85] text-white px-4 py-3 rounded-lg font-black text-[10px] uppercase tracking-widest hover:bg-blue-800"
-                            >
-                                <Copy className="w-3.5 h-3.5" /> Copy list (for WhatsApp)
-                            </button>
-                        </div>
-                    </div>
                 </div>
             )}
 
